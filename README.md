@@ -1,4 +1,4 @@
-# buh — отчёты Playerok в Telegram
+# Vortix-Ledger (buh) — отчёты Playerok в Telegram
 
 Бот собирает выручку, расходы на поднятия и HoldBoost, учитывает ручные расходы и показывает прибыль. Он только читает данные: не покупает товары и не выводит деньги.
 
@@ -7,7 +7,7 @@
 На VPS с Debian 12+ или Ubuntu 24.04+:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/vort1xxx/buh_bot/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/vort1xxx/Vortix-Ledger/main/install.sh | sudo bash
 ```
 
 Установщик попросит токен Telegram, ваш ID, API-ключи Playerok и HoldBoost. При необходимости можно сразу указать VLESS Reality или собственный HTTPS-прокси Telegram.
@@ -40,7 +40,7 @@ sudo buh update
 sudo buh update-log
 ```
 
-Обновления проверяются каждые 30 минут. Настройки и база сохраняются.
+Обновления проверяются каждые 30 минут. После переименования репозитория команда `buh`, настройки и база остаются прежними.
 
 ### Переход на API-ключ Playerok
 
