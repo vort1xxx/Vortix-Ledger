@@ -16,7 +16,7 @@ BASE = Path("/opt/playerok-analytics")
 UNITS = Path("/etc/systemd/system")
 LIB = Path("/usr/local/lib/buh")
 CLI = Path("/usr/local/bin/buh")
-REPO = "https://github.com/vort1xxx/buh_bot.git"
+REPO = "https://github.com/vort1xxx/Vortix-Ledger.git"
 SERVICE = "playerok-analytics.service"
 PROTECTED = {
     ".git",
