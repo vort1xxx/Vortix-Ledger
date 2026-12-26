@@ -102,19 +102,18 @@ def test_new_install_prompts_and_quotes_secret_without_shell_evaluation(tmp_path
             "123456789:TEST_ONLY_TOKEN",
             "-5",
             "100",
-            "access=hello; refresh=it's-$value-$(printf bad)",
-            "",
+            "plk_test-only-valid",
             "holdboost-test",
-            "Mozilla/5.0 Test",
             "-1001234567890",
         ]
     )
     configure(env, fresh=True, prompt=lambda *args: next(answers))
     result = dotenv_values(env)
     assert result["ADMIN_ID"] == "100"
-    assert result["PLAYEROK_COOKIES"] == "access=hello; refresh=it's-$value-$(printf bad)"
+    assert result["PLAYEROK_API_KEY"] == "plk_test-only-valid"
+    assert not result["PLAYEROK_COOKIES"]
     assert result["HOLDBOOST_API_KEY"] == "holdboost-test"
-    assert result["PLAYEROK_USER_AGENT"] == "Mozilla/5.0 Test"
+    assert not result["PLAYEROK_USER_AGENT"]
     assert result["REPORT_CHAT_ID"] == "-1001234567890"
 
 
@@ -148,24 +147,28 @@ def test_paths_outside_systemd_writable_directories_rejected(tmp_path, monkeypat
         configure(env)
 
 
-def test_token_and_protective_cookies_are_combined_on_first_install(tmp_path):
+def test_new_install_requires_api_key_and_never_asks_browser_cookie(tmp_path):
     env = tmp_path / ".env"
     shutil.copyfile(ROOT / ".env.example", env)
-    answers = iter(
-        ["123456789:TEST_ONLY_TOKEN", "100", "__ddg5_=guard-value", "playerok-token", "holdboost-key", "", ""]
-    )
-    configure(env, fresh=True, prompt=lambda *args: next(answers))
+    prompts = []
+    answers = iter(["123456789:TEST_ONLY_TOKEN", "100", "malformed key", "Bearer plk_key", "holdboost-key", ""])
+    def prompt(label, secret):
+        prompts.append((label, secret))
+        return next(answers)
+    configure(env, fresh=True, prompt=prompt)
     values = dotenv_values(env)
-    assert values["PLAYEROK_TOKEN"] == "playerok-token"
-    assert values["PLAYEROK_COOKIES"] == "token=playerok-token; __ddg5_=guard-value"
+    assert values["PLAYEROK_API_KEY"] == "plk_key"
+    assert not values["PLAYEROK_TOKEN"] and not values["PLAYEROK_COOKIES"]
+    assert all("Cookie-Editor" not in label for label, _ in prompts)
+    assert all(secret for label, secret in prompts if "API-ключ" in label)
 
 
 def test_missing_credentials_are_requested_when_resuming_install(tmp_path):
     env = tmp_path / ".env"
     env.write_text("TELEGRAM_BOT_TOKEN='123456789:TEST_ONLY_TOKEN'\nADMIN_ID=100\n", encoding="utf-8")
-    answers = iter(["__ddg5_=not-an-auth-cookie", "", "Cookie: token=real-session; optional=", "key"])
+    answers = iter(["", "plk_resume", "key"])
     configure(env, prompt=lambda *args: next(answers))
-    assert dotenv_values(env)["PLAYEROK_COOKIES"] == "token=real-session; optional="
+    assert dotenv_values(env)["PLAYEROK_API_KEY"] == "plk_resume"
     assert dotenv_values(env)["HOLDBOOST_API_KEY"] == "key"
 
 
@@ -183,25 +186,17 @@ def test_wrong_cookie_export_format_explains_header_string_import(value):
         cookie_header(value)
 
 
-def test_cookie_editor_import_does_not_ask_for_separate_playerok_token(tmp_path):
+def test_existing_api_key_takes_precedence_without_cookie_prompts(tmp_path):
     env = tmp_path / ".env"
     env.write_text(
-        "TELEGRAM_BOT_TOKEN='123456789:TEST_ONLY_TOKEN'\nADMIN_ID=100\nHOLDBOOST_API_KEY=key\n",
+        "TELEGRAM_BOT_TOKEN='123456789:TEST_ONLY_TOKEN'\nADMIN_ID=100\nHOLDBOOST_API_KEY=key\n"
+        "PLAYEROK_API_KEY=plk_existing\nPLAYEROK_COOKIES=token=legacy\n",
         encoding="utf-8",
     )
-    labels = []
-    header = "__ddg5_=guard; access=access-value; refresh=refresh-value"
-
-    def prompt(label, secret):
-        labels.append(label)
-        assert secret is True
-        return header
-
-    configure(env, prompt=prompt)
-    assert len(labels) == 1
-    assert "Cookie-Editor → Export → HeaderString" in labels[0]
-    assert dotenv_values(env)["PLAYEROK_COOKIES"] == header
-    assert not dotenv_values(env).get("PLAYEROK_TOKEN")
+    old = env.read_bytes()
+    settings = configure(env, prompt=lambda *args: pytest.fail("unexpected prompt"))
+    assert settings.playerok_api_key.get_secret_value() == "plk_existing"
+    assert env.read_bytes() == old
 
 
 @pytest.mark.parametrize(
@@ -425,3 +420,48 @@ def test_installer_mocked_update_keeps_data_and_creates_service_and_cli(tmp_path
     calls = (tmp_path / "systemctl.calls").read_text().splitlines()
     assert calls.index("stop playerok-analytics.service") < calls.index("restart playerok-analytics.service")
     assert "enable playerok-analytics.service" in calls
+
+
+def test_rejected_official_key_reprompted_and_saved_only_on_verified_success(tmp_path, capsys):
+    env = tmp_path / ".env"
+    env.write_text("TELEGRAM_BOT_TOKEN=123456789:TEST_TOKEN\nADMIN_ID=100\nPLAYEROK_API_KEY=plk_old\n")
+    seen = []
+
+    async def probe(settings):
+        key = settings.playerok_api_key.get_secret_value()
+        seen.append(key)
+        assert dotenv_values(env)["PLAYEROK_API_KEY"] == "plk_old"
+        if key != "plk_valid":
+            raise ConnectionCheckError("ключ отклонён", can_replace_playerok_key=True)
+        return {}
+
+    answers = iter(["token=not-a-key", "plk_rejected", "Bearer plk_valid"])
+    def prompt(label, secret):
+        assert "API-ключ Playerok" in label and secret is True
+        return next(answers)
+    verify_connections(env, prompt=prompt, checks=(("Playerok", probe),))
+    assert seen == ["plk_old", "plk_rejected", "plk_valid"]
+    assert dotenv_values(env)["PLAYEROK_API_KEY"] == "plk_valid"
+    shown = capsys.readouterr()
+    assert not any(key in shown.out + shown.err for key in seen)
+
+
+def test_abort_key_replacement_keeps_old_env(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("TELEGRAM_BOT_TOKEN=123456789:TEST_TOKEN\nADMIN_ID=100\nPLAYEROK_API_KEY=plk_old\n")
+    before = env.read_bytes()
+    async def probe(settings):
+        raise ConnectionCheckError("ключ отклонён", can_replace_playerok_key=True)
+    answers = iter(["plk_rejected", ""])
+    with pytest.raises(RuntimeError, match="Предыдущие настройки"):
+        verify_connections(env, prompt=lambda *args: next(answers), checks=(("Playerok", probe),))
+    assert env.read_bytes() == before
+
+
+def test_malformed_persisted_key_recovery_even_with_old_cookie(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("TELEGRAM_BOT_TOKEN=123456789:TEST_TOKEN\nADMIN_ID=100\n"
+                   "PLAYEROK_API_KEY=token=legacy\nPLAYEROK_COOKIES=token=old\nHOLDBOOST_API_KEY=key\n")
+    settings = configure(env, prompt=lambda label, secret: "plk_new")
+    assert settings.playerok_api_key.get_secret_value() == "plk_new"
+    assert dotenv_values(env)["PLAYEROK_COOKIES"] == "token=old"

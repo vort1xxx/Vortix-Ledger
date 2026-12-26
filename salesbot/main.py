@@ -83,7 +83,8 @@ async def main():
             )
         await bot.send_message(settings.admin_id if admin else settings.chat_id, text, reply_markup=markup)
 
-    service = AnalyticsService(settings, db, PlayerokClient(settings), holdboost, send, redact)
+    playerok = PlayerokClient(settings)
+    service = AnalyticsService(settings, db, playerok, holdboost, send, redact)
 
     def reschedule():
         hour, minute = map(int, db.setting("report_time", settings.report_time).split(":"))
@@ -113,6 +114,7 @@ async def main():
         if startup_task:
             startup_task.cancel()
             await asyncio.gather(startup_task, return_exceptions=True)
+        await playerok.close()
         await holdboost.close()
         await bot.session.close()
         db.close()
