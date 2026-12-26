@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Install from GitHub: curl -fsSL https://raw.githubusercontent.com/vort1xxx/buh_bot/main/install.sh | sudo bash
+# Install from GitHub: curl -fsSL https://raw.githubusercontent.com/vort1xxx/Vortix-Ledger/main/install.sh | sudo bash
 set -Eeuo pipefail
 
-REPO_URL="https://github.com/vort1xxx/buh_bot.git"
+REPO_URL="https://github.com/vort1xxx/Vortix-Ledger.git"
 REPO_BRANCH="main"
 INSTALL_DIR="/opt/playerok-analytics"
 SERVICE_USER="salesbot"
