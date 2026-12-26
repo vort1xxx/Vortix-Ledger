@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 
 from salesbot.domain import aggregate_playerok, aggregate_playerok_days, cents, pending_sales_amount
+from salesbot.integrations.playerok_official import OfficialAccount
 from salesbot.playerok_assets import ensure_playerok_ca
 from salesbot.playerok_audit import audit_history
 
@@ -27,22 +28,37 @@ class PlayerokClient:
 
     def _connect(self):
         if self.account is None:
-            if self.account_factory is None:
-                ensure_playerok_ca()
-                from playerokapi.account import Account
+            key = self.settings.playerok_api_key.get_secret_value()
+            if key:
+                factory = self.account_factory or OfficialAccount
+                candidate = factory(
+                    api_key=key,
+                    proxy=self.settings.proxy_for("Playerok"),
+                    requests_timeout=self.settings.request_timeout,
+                )
+                try:
+                    self.account = candidate.get()
+                except BaseException:
+                    if hasattr(candidate, "close"):
+                        candidate.close()
+                    raise
+            else:
+                if self.account_factory is None:
+                    ensure_playerok_ca()
+                    from playerokapi.account import Account
 
-                self.account_factory = Account
-            token = self.settings.playerok_token.get_secret_value()
-            cookies = self.settings.playerok_cookies.get_secret_value()
-            if not token and not cookies:
-                raise ValueError("Не заполнены PLAYEROK_TOKEN / PLAYEROK_COOKIES в .env")
-            self.account = self.account_factory(
-                token=token or None,
-                cookies=cookies or None,
-                user_agent=self.settings.playerok_user_agent,
-                proxy=self.settings.proxy_for("Playerok"),
-                requests_timeout=self.settings.request_timeout,
-            ).get()
+                    self.account_factory = Account
+                token = self.settings.playerok_token.get_secret_value()
+                cookies = self.settings.playerok_cookies.get_secret_value()
+                if not token and not cookies:
+                    raise ValueError("Не задан PLAYEROK_API_KEY. Используйте sudo buh api-key.")
+                self.account = self.account_factory(
+                    token=token or None,
+                    cookies=cookies or None,
+                    user_agent=self.settings.playerok_user_agent,
+                    proxy=self.settings.proxy_for("Playerok"),
+                    requests_timeout=self.settings.request_timeout,
+                ).get()
         return self.account
 
     def _transactions(self):
@@ -129,3 +145,9 @@ class PlayerokClient:
             if not hasattr(page, "transactions"):
                 raise ValueError("Playerok вернул неожиданный формат операций")
             return dict(self.account.cookies) if getattr(self.account, "cookies", None) else None
+
+    async def close(self):
+        async with self.lock:
+            if self.account is not None and hasattr(self.account, "close"):
+                await asyncio.to_thread(self.account.close)
+            self.account = None
