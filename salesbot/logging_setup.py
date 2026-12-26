@@ -46,6 +46,7 @@ def configure_logging(settings):
             "telegram_api_url",
             "bot_vless_url",
             "bot_vpn_proxy",
+            "playerok_api_key",
             "playerok_token",
             "playerok_cookies",
             "playerok_proxy",

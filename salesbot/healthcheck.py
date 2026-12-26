@@ -21,9 +21,10 @@ from salesbot.telegram_transport import create_bot
 
 
 class ConnectionCheckError(RuntimeError):
-    def __init__(self, message, *, can_try_proxy=False):
+    def __init__(self, message, *, can_try_proxy=False, can_replace_playerok_key=False):
         super().__init__(message)
         self.can_try_proxy = can_try_proxy
+        self.can_replace_playerok_key = can_replace_playerok_key
 
 
 def safe_error(settings, exc):
@@ -132,8 +133,11 @@ def playerok_error(exc):
         or code in {"UNAUTHENTICATED", "UNAUTHORIZED", "AUTHENTICATION"}
     ):
         return ConnectionCheckError(
-            "Playerok отклонил авторизацию. Обновите токен или cookies авторизованной сессии."
+            "Playerok отклонил авторизацию. Проверьте срок действия API-ключа (sudo buh api-key).",
+            can_replace_playerok_key=True
         )
+    if status == 403 and type(exc).__name__ == "OfficialPlayerokError":
+        return ConnectionCheckError("Playerok запретил доступ. Проверьте права API-ключа и аккаунта (403).")
     if status == 429:
         return ConnectionCheckError("Playerok ограничил частоту запросов. Подождите и повторите установку.")
     if (
@@ -152,8 +156,9 @@ def playerok_error(exc):
 async def check_playerok(settings):
     # Avoid downloading the entire history during installation. The SDK can retry each request.
     probe_settings = settings.model_copy(update={"request_timeout": min(settings.request_timeout, 10)})
+    client = PlayerokClient(probe_settings)
     try:
-        cookies = await PlayerokClient(probe_settings).check_connection()
+        cookies = await client.check_connection()
         if cookies:
             return {
                 "PLAYEROK_COOKIES": "; ".join(f"{name}={value}" for name, value in cookies.items() if value)
@@ -163,6 +168,9 @@ async def check_playerok(settings):
             message = playerok_error(exc)
             raise ConnectionCheckError(f"{message} Причина: {safe_error(settings, exc)}") from None
         raise playerok_error(exc) from None
+    finally:
+        if hasattr(client, "close"):
+            await client.close()
 
 
 async def check_holdboost(settings):

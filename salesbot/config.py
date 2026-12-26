@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
@@ -35,6 +36,25 @@ def normalize_telegram_api_url(value: str) -> str:
     return raw.rstrip("/")
 
 
+def normalize_playerok_api_key(value: str) -> str:
+    """Accept the key or a copied Bearer header; reject invalid header bytes."""
+    raw = value.strip().removeprefix("\ufeff")
+    raw = raw.removeprefix("\x1b[200~").removesuffix("\x1b[201~").strip()
+    if raw.lower().startswith("bearer "):
+        raw = raw[7:].strip()
+    if raw and not re.fullmatch(r"[a-zA-Z0-9._~+/=-]+", raw):
+        raise ValueError("Неверный формат API-ключа Playerok")
+    # Legacy browser JWT/cookie strings are not official API keys. Do not
+    # require a fixed prefix in case Playerok changes its key format.
+    if raw.lower().startswith(("token=", "access=", "refresh=", "__ddg")) or (
+        raw.startswith("eyJ") and raw.count(".") == 2
+    ):
+        raise ValueError("Нужен API-ключ Playerok, а не cookie или токен браузера")
+    if len(raw) > 1024:
+        raise ValueError("Неверный формат API-ключа Playerok")
+    return raw
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -46,6 +66,7 @@ class Settings(BaseSettings):
     bot_vpn_port: int = Field(default=18089, ge=1024, le=65535)
     admin_id: int = Field(gt=0)
     report_chat_id: int | None = None
+    playerok_api_key: SecretStr = SecretStr("")
     playerok_token: SecretStr = SecretStr("")
     playerok_cookies: SecretStr = SecretStr("")
     playerok_user_agent: str = ""
@@ -65,6 +86,11 @@ class Settings(BaseSettings):
     initial_date: date | None = None
     catchup_batch: int = Field(default=7, ge=1, le=31)
     api_concurrency: int = Field(default=2, ge=1, le=4)
+
+    @field_validator("playerok_api_key")
+    @classmethod
+    def valid_playerok_api_key(cls, value):
+        return SecretStr(normalize_playerok_api_key(value.get_secret_value()))
 
     @field_validator("telegram_api_url")
     @classmethod
