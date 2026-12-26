@@ -171,3 +171,19 @@ def test_timer_uses_requested_interval_and_separate_root_service():
     service = (root / "deploy/buh-update.service").read_text()
     assert "ExecStart=/usr/local/lib/buh/update-run.sh" in service
     assert "xray.service" not in service
+
+
+def test_installer_and_updater_use_renamed_repository():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    repo = "https://github.com/vort1xxx/Vortix-Ledger.git"
+    installer = (root / "install.sh").read_text(encoding="utf-8")
+    updater = (root / "deploy/update.py").read_text(encoding="utf-8")
+    assert f'REPO_URL="{repo}"' in installer
+    assert f'REPO = "{repo}"' in updater
+    assert "https://raw.githubusercontent.com/vort1xxx/Vortix-Ledger/main/install.sh" in (
+        root / "README.md"
+    ).read_text(encoding="utf-8")
+    assert 'INSTALL_DIR="/opt/playerok-analytics"' in installer
+    assert 'COMMAND_PATH="/usr/local/bin/buh"' in installer
